@@ -172,7 +172,7 @@ def main():
     rms = lambda x: 20 * np.log10(np.sqrt(np.mean(x ** 2)) + 1e-9)
     print("stem rms dB: music %.1f sfx %.1f vo(active) %.1f" % (
         rms(music_d), rms(sfx_d),
-        20 * np.log10(np.sqrt(np.mean(vo[np.abs(vo) > 1e-4] ** 2))) + 1e-9))
+        20 * np.log10(np.sqrt(np.mean(vo[np.abs(vo) > 1e-4] ** 2)) + 1e-9)))
     print("wrote", out, "peak", round(float(np.max(np.abs(mix))), 3))
 
 
