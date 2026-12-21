@@ -11,6 +11,7 @@ from PIL import Image
 
 from .gfx import W, H, FPS, finish, fade_black, draw_caption, smooth
 from . import cine
+from . import camera as cam
 from .timeline import SHOTS, DURATION
 
 try:
@@ -34,19 +35,14 @@ def caption_alpha(shot, t):
     return max(0.0, min(1.0, a))
 
 
-def camera(img, fi, shot, lt, d):
-    """Locked-off camera with an almost imperceptible slow push-in.
-    Sub-pixel affine resampling — no integer-crop stepping, no shake, no pan."""
-    p = lt / max(d, 1e-6)
-    e = smooth(p)
-    z = 1.0 + 0.018 * e                 # ~1.8% push over the whole shot
-    x0 = (W - W / z) * 0.5              # float crop origin
-    y0 = (H - H / z) * 0.5
-    coeffs = (1.0 / z, 0.0, x0, 0.0, 1.0 / z, y0)
-    return img.transform((W, H), Image.AFFINE, coeffs, resample=Image.BICUBIC)
-
-
 FLASH_AT = (4.0, 38.5)  # title card / GO! cut
+
+# anamorphic horizontal flare that blooms out of the two hard flash cuts
+_yyf = np.arange(H, dtype=np.float32)[:, None]
+_xxf = np.arange(W, dtype=np.float32)[None, :]
+_FLARE = (np.exp(-((_yyf - H * 0.47) / (H * 0.011)) ** 2) *
+          np.exp(-((_xxf - W * 0.5) / (W * 0.42)) ** 2)).astype(np.float32)[..., None] * \
+         np.array((130, 185, 255), np.float32)
 
 
 def render_frame(fi):
@@ -55,19 +51,20 @@ def render_frame(fi):
     lt = t - shot["t0"]
     d = shot["t1"] - shot["t0"]
     a = shot["fn"](lt, d, fi)
+    img = finish(a, fi, grain=0.0, vignette=False)
+    # virtual drone camera: one continuous eased move per shot (sub-pixel affine)
+    img = cam.apply_cam(img, shot["fn"].__name__, lt / max(d, 1e-6))
+    arr = np.asarray(img, np.float32)
+    # captions live in screen space — they stay pinned while the camera moves
     al = caption_alpha(shot, t)
     if al > 0:
-        draw_caption(a, shot["en"], shot["cn"], al)
-    img = finish(a, fi, grain=0.0, vignette=False)
-    img = camera(img, fi, shot, lt, d)
-    # cut flash
+        draw_caption(arr, shot["en"], shot["cn"], al)
+    # cut flash + anamorphic streak on the two hard cuts
     for f0 in FLASH_AT:
         if 0 <= t - f0 < 0.10:
             k = 1.0 - (t - f0) / 0.10
-            a2 = np.asarray(img, np.float32) + 90 * k * k
-            img = Image.fromarray(np.clip(a2, 0, 255).astype(np.uint8))
+            arr = arr + 90 * k * k + _FLARE * (0.90 * k * k)
     # cinematic finishing: bloom -> filmic grade -> lens
-    arr = np.asarray(img, np.float32)
     arr = cine.bloom(arr)
     arr = cine.grade(arr)
     arr = cine.lens(arr, fi)

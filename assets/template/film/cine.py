@@ -45,7 +45,7 @@ def _grain(seed, w=W, h=H):
 
 
 # --------------------------------------------------------------------- bloom
-def bloom(arr, thresh=0.80, strength=0.30, halation=0.16, streak=0.10,
+def bloom(arr, thresh=0.80, strength=0.33, halation=0.18, streak=0.14,
           tint=(1.0, 0.94, 0.86), streak_tint=(0.55, 0.75, 1.0)):
     """Soft glow around highlights + red halation + faint anamorphic streak.
 
@@ -83,8 +83,8 @@ def _aces(x):
     return y * (1.0 / 0.803)
 
 
-def grade(arr, contrast=1.12, sat=1.02, shadow=(0.92, 0.99, 1.10),
-          high=(1.08, 1.01, 0.93), pivot=0.38, filmic=0.62):
+def grade(arr, contrast=1.17, sat=1.07, shadow=(0.92, 0.99, 1.10),
+          high=(1.08, 1.01, 0.93), pivot=0.37, filmic=0.64):
     """Filmic tone curve + teal shadows / amber highlights + gentle S-curve."""
     x = arr * (1.0 / 255.0)
     a, b, c, d, e = 2.51, 0.03, 2.43, 0.59, 0.14
@@ -102,7 +102,7 @@ def grade(arr, contrast=1.12, sat=1.02, shadow=(0.92, 0.99, 1.10),
 
 
 # --------------------------------------------------------------------- lens
-def lens(arr, frame_idx=0, ca=0.55, vignette=0.55, grain=0.85):
+def lens(arr, frame_idx=0, ca=0.55, vignette=0.60, grain=0.92):
     """Chromatic aberration at the edges, elliptical vignette, film grain."""
     if ca > 0:
         m = (_radial(power=2.4)[..., 0]) * ca
