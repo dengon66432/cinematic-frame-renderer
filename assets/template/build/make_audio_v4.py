@@ -127,7 +127,7 @@ def plate_ir(dur=0.42, decay=9.0, seed=7):
     ir = bfilt(ir, "low", 5200.0, 2)
     ir = bfilt(ir, "high", 220.0, 2)
     pre = int(0.014 * SR)
-    ir = np.concatenate([np.zeros(pre), ir])
+    ir = np.concatenate([np.zeros(pre, np.float32), ir])
     ir /= np.sqrt(np.sum(ir ** 2)) + 1e-9
     return ir
 

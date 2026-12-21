@@ -44,7 +44,7 @@ CAM = {
     # "Up, up": crane up the skyline (camera climbs, skyline sinks, sky opens)
     "s05": _spec(1.08, 1.19, cy0=0.530, cy1=0.450, blur=3.0),
     # Times Square: fly-through push with a slight drone bank/roll
-    "s06": _spec(1.05, 1.19, cy0=0.515, cy1=0.468, r0=0.0, r1=-1.2, blur=5.0),
+    "s06": _spec(1.05, 1.20, cy0=0.515, cy1=0.468, r0=0.0, r1=-1.2, blur=5.0),
     # aerial Manhattan: orbit (roll + zoom over the island)
     "s07": _spec(1.20, 1.28, r0=0.0, r1=-5.5),
     # Grand Central clock: push-in
