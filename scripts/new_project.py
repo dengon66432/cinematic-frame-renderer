@@ -20,7 +20,8 @@ def main():
     if os.path.exists(target) and os.listdir(target):
         raise SystemExit(f"target not empty: {target}")
     shutil.copytree(TEMPLATE, target, dirs_exist_ok=True)
-    os.makedirs(os.path.join(target, "build", "vo_natural"), exist_ok=True)
+    for sub in ("vo_edge", "vo_fit"):
+        os.makedirs(os.path.join(target, "build", sub), exist_ok=True)
     print("created", target)
     print("next: pip install -r", os.path.join(target, "requirements.txt"))
     print("then edit film/timeline.py and film/scenes_*.py, see references/pipeline.md")

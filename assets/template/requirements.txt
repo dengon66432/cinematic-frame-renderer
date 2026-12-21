@@ -1,3 +1,5 @@
 numpy
 pillow
 imageio-ffmpeg
+scipy
+edge-tts
