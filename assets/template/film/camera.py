@@ -1,12 +1,27 @@
 # -*- coding: utf-8 -*-
-"""Virtual drone camera for the New York short (v6).
+"""Virtual drone camera for the New York short (v7).
 
-Every shot gets one continuous, eased camera move — push-in, crane-up, lateral
-truck, tilt, roll or aerial orbit — expressed as a virtual camera with
-(zoom, centre-x, centre-y, roll) evaluated over the shot's normalised time.
-The transform is applied through sub-pixel bicubic affine sampling on the
-finished frame, so there is no integer-crop stepping, no handheld shake and
-no oscillation: velocity is smooth in and smooth out.
+Every shot gets one continuous eased move — push-in, crane-up, lateral truck,
+tilt, roll or aerial orbit — expressed as a virtual camera with
+(zoom, centre-x, centre-y, roll) over the shot's normalised time, applied with
+sub-pixel bicubic affine sampling (no integer-crop stepping, no shake).
+
+v7 story continuity:
+  * The whole film reads as ONE flight: 街角邀请 -> 起飞 -> 高空俯瞰 ->
+    落地穿行 -> 忍不住出发 -> 再次升空 -> 回到街角.
+  * Framing hand-off: each cut starts near the previous shot's end centre /
+    zoom (cy is made monotonic across every cut, so the view never jumps back
+    down after it climbed).
+  * Velocity hand-off ("relay"): five paired cuts match camera speed across
+    the edit — the outgoing shot accelerates with ease="in" and the next shot
+    is already moving with ease="out":
+        s05 -> s06  climb -> rush into Times Square
+        s11 -> s12  subway-car truck -> pan following the 7 train
+        s14 -> s15  push into the rain glass -> walk-in push to the bodega
+        s17 -> s18  neon push -> GO! punch (peak of the film)
+        s22 -> s23  tilt up the glass tower -> rise along the twin towers
+    Endpoints of each pair are tuned so screen-space speed matches at the cut,
+    which makes the edit land like a continuous take rather than a stop-start.
 
 Coverage rule: the rotated view rectangle must stay inside the 1920x1080 source
 frame. `validate()` checks every frame of every shot; `apply_cam()` asserts it.
@@ -20,9 +35,9 @@ from .gfx import W, H
 
 def _ease(u, mode):
     u = min(1.0, max(0.0, u))
-    if mode == "out":            # fast start, long settle (punch-in)
+    if mode == "out":            # fast start, long settle (arrival)
         return 1.0 - (1.0 - u) ** 3
-    if mode == "in":
+    if mode == "in":             # resting start, accelerate into the cut (departure)
         return u ** 3
     return u * u * u * (u * (6 * u - 15) + 10)   # smootherstep: C2, zero vel at both ends
 
@@ -33,62 +48,67 @@ def _spec(z0, z1, cx0=0.5, cx1=0.5, cy0=0.5, cy1=0.5, r0=0.0, r1=0.0, ease="io",
 
 # Shot -> camera move.  Units: zoom factor, normalised view centre, roll degrees.
 CAM = {
+    # ---- ACT 1 · invitation & take-off -----------------------------------
     # opening: push in and rise toward the "1" bullet
     "s01": _spec(1.00, 1.16, cy0=0.500, cy1=0.470, blur=2.0),
-    # cab: lateral truck past the taxi in the rain
-    "s02": _spec(1.075, 1.105, cx0=0.468, cx1=0.532, cy0=0.500, cy1=0.498),
-    # title card: fly-in over the burning skyline
-    "s03": _spec(1.05, 1.15, cy0=0.510, cy1=0.475, blur=4.0),
-    # bridge sunset: slow push + rise
-    "s04": _spec(1.045, 1.12, cy0=0.515, cy1=0.480),
-    # "Up, up": crane up the skyline (camera climbs, skyline sinks, sky opens)
-    "s05": _spec(1.08, 1.19, cy0=0.530, cy1=0.450, blur=3.0),
-    # Times Square: fly-through push with a slight drone bank/roll
-    "s06": _spec(1.05, 1.20, cy0=0.515, cy1=0.468, r0=0.0, r1=-1.2, blur=5.0),
-    # aerial Manhattan: orbit (roll + zoom over the island)
-    "s07": _spec(1.20, 1.28, r0=0.0, r1=-5.5),
-    # Grand Central clock: push-in
-    "s08": _spec(1.05, 1.13, cy0=0.515, cy1=0.475),
+    # cab: truck right after the taxi (centre starts close to s01's end)
+    "s02": _spec(1.085, 1.115, cx0=0.466, cx1=0.534, cy0=0.486, cy1=0.492),
+    # title card: fly-in over the burning skyline, still rising
+    "s03": _spec(1.06, 1.15, cy0=0.488, cy1=0.472, blur=4.5),
+    # bridge sunset: slow push + rise toward the river horizon
+    "s04": _spec(1.06, 1.125, cy0=0.480, cy1=0.468),
+    # "抬头看": crane up the skyline, leaving the cut at speed ("in") ...
+    "s05": _spec(1.08, 1.20, cy0=0.486, cy1=0.450, ease="in", blur=3.0),
+    # ... Times Square rushes in already moving ("out"), drone bank/roll
+    "s06": _spec(1.12, 1.19, cy0=0.470, cy1=0.452, r0=0.0, r1=-1.2, ease="out", blur=6.0),
+    # aerial Manhattan: the climb crests into an orbit (roll + zoom over the island)
+    "s07": _spec(1.24, 1.31, cy0=0.473, cy1=0.465, r0=0.0, r1=-5.5),
+    # ---- ACT 2 · landing & wandering the streets -------------------------
+    # Grand Central clock: push-in (time passes)
+    "s08": _spec(1.06, 1.13, cy0=0.482, cy1=0.462),
     # subway tunnel: FPV fly-through with a whisper of bank
-    "s09": _spec(1.00, 1.18, cy0=0.500, cy1=0.470, r0=0.0, r1=1.2, blur=6.0),
+    "s09": _spec(1.02, 1.18, cy0=0.500, cy1=0.470, r0=0.0, r1=1.2, blur=6.0),
     # 86 floors: drone descends down the street canyon
     "s10": _spec(1.06, 1.17, cy0=0.480, cy1=0.520),
-    # subway car: truck sideways through the car
-    "s11": _spec(1.105, 1.105, cx0=0.456, cx1=0.544),
-    # 7 train: pan right following the train
-    "s12": _spec(1.11, 1.13, cx0=0.455, cx1=0.545, cy0=0.500, cy1=0.495),
-    # pizza: slow push following the lifted slice upward
-    "s13": _spec(1.06, 1.14, cy0=0.525, cy1=0.475),
-    # rain window: push toward the glass
-    "s14": _spec(1.045, 1.11, cy0=0.515, cy1=0.480),
-    # bodega: walk-in push
-    "s15": _spec(1.045, 1.13, cy0=0.515, cy1=0.495),
+    # subway car: truck right through the car, accelerating to the cut ("in") ...
+    "s11": _spec(1.105, 1.105, cx0=0.456, cx1=0.544, ease="in"),
+    # ... 7 train pans right already moving ("out"), same speed and direction
+    "s12": _spec(1.11, 1.13, cx0=0.455, cx1=0.545, cy0=0.500, cy1=0.495, ease="out"),
+    # pizza: slow push following the cheese upward
+    "s13": _spec(1.06, 1.14, cy0=0.505, cy1=0.472),
+    # rain window: push toward the glass, accelerating ("in") ...
+    "s14": _spec(1.05, 1.12, cy0=0.505, cy1=0.478, ease="in"),
+    # ... bodega: walk-in push arrives already moving ("out")
+    "s15": _spec(1.06, 1.13, cy0=0.494, cy1=0.476, ease="out"),
     # Brooklyn street: dolly forward toward the bridge
-    "s16": _spec(1.07, 1.17, cy0=0.530, cy1=0.480, blur=3.0),
-    # neon 纽约: push + subtle tilt/roll
-    "s17": _spec(1.00, 1.12, cy0=0.500, cy1=0.492, r0=0.0, r1=-1.5),
-    # GO!: ease-out punch-in
-    "s18": _spec(1.05, 1.18, cy0=0.520, cy1=0.470, ease="out", blur=8.0),
-    # bridge light trails: slow aerial orbit
-    "s19": _spec(1.12, 1.22, cy0=0.490, cy1=0.500, r0=2.2, r1=-2.2),
+    "s16": _spec(1.07, 1.17, cy0=0.496, cy1=0.475, blur=3.0),
+    # ---- ACT 3 · can't leave, then GO ------------------------------------
+    # neon 纽约: push + subtle roll, accelerating into the cut ("in") ...
+    "s17": _spec(1.00, 1.15, cy0=0.500, cy1=0.486, r0=0.0, r1=-1.5, ease="in", blur=3.0),
+    # ... GO!: punch-in arrives at peak speed ("out") and settles
+    "s18": _spec(1.05, 1.16, cy0=0.500, cy1=0.472, ease="out", blur=8.0),
+    # bridge light trails: slow aerial orbit (release after the punch)
+    "s19": _spec(1.12, 1.22, cy0=0.488, cy1=0.498, r0=2.0, r1=-2.0),
+    # ---- ACT 4 · the city lifts up again ---------------------------------
     # ferry: pan right following the boat
     "s20": _spec(1.11, 1.14, cx0=0.455, cx1=0.545, cy0=0.500, cy1=0.495),
     # silhouette at sunset: crane up past the figure
-    "s21": _spec(1.07, 1.15, cy0=0.525, cy1=0.465),
-    # glass tower: tilt up the facade
-    "s22": _spec(1.08, 1.18, cy0=0.530, cy1=0.440, blur=3.0),
-    # twin towers: drone rises
-    "s23": _spec(1.08, 1.18, cy0=0.530, cy1=0.435, blur=3.0),
-    # observation deck panorama: pan right
-    "s24": _spec(1.11, 1.13, cx0=0.455, cx1=0.545, cy0=0.500, cy1=0.495),
-    # two rivers: aerial orbit the other way
+    "s21": _spec(1.07, 1.15, cy0=0.505, cy1=0.465),
+    # glass tower: tilt up the facade, accelerating ("in") ...
+    "s22": _spec(1.08, 1.16, cy0=0.469, cy1=0.447, ease="in", blur=3.0),
+    # ... twin towers: rise already moving ("out"), sky on top
+    "s23": _spec(1.12, 1.20, cy0=0.452, cy1=0.432, ease="out", blur=3.0),
+    # observation deck: pan right, tilting gently down over the whole city
+    "s24": _spec(1.11, 1.13, cx0=0.455, cx1=0.545, cy0=0.466, cy1=0.480),
+    # two rivers: aerial orbit the other way, settling level
     "s25": _spec(1.14, 1.24, cy0=0.482, cy1=0.500, r0=0.0, r1=4.5),
     # the eye: macro push-in
     "s26": _spec(1.00, 1.16, cy0=0.500, cy1=0.515),
     # drone show: rise to the lettering
-    "s27": _spec(1.08, 1.16, cy0=0.530, cy1=0.455, blur=3.0),
-    # closing: slow pull-back from the "1" sign, mirror of the opening push
-    "s28": _spec(1.18, 1.00, cy0=0.440, cy1=0.500, blur=2.0),
+    "s27": _spec(1.08, 1.16, cy0=0.520, cy1=0.455, blur=3.0),
+    # closing: pull-back from the "1" sign (hand-off from s27's zoom + rise),
+    # mirror of the opening push, settling on the same corner
+    "s28": _spec(1.18, 1.00, cy0=0.460, cy1=0.500, blur=2.0),
 }
 
 DEFAULT = _spec(1.0, 1.018)
