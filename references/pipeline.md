@@ -19,6 +19,7 @@
   - `t0/t1` 镜起止秒；`en/cn` 字幕（无字幕镜给 None）；`c0/c1` 字幕淡入淡出秒。
   - 28 镜 / 60s 是验证过的节奏：平均 2.1s 一镜，标题镜和"出发！"镜给切镜闪白（render.py 的 FLASH_AT）。
 - 旁白文案 = 各镜中文字幕，按镜编号（01…22），无字幕镜不配音。
+- **前后关联**三件套：问答链（每句承接上一句）、意象复现（"欢迎来到纽约！"×3、"两河之间…心跳"×2、"整座城往上升"×3）、首尾同句（开场"街角见。"/结尾"街角见。"）。运镜同步做首尾镜像。
 - 关键视觉符号（出租车、天际线、食物特写、雨、地铁）优先在参考片里找到对应镜头再改编，保持"神似"。
 
 ## 3. 搭工程
@@ -31,36 +32,39 @@ pip install -r <目标目录>/requirements.txt
 - 场景函数约定：`sXX(lt, d, fi)` 返回 H×W×3 的 uint8 RGB 数组（1920×1080）。
   - `lt` 镜内时间秒、`d` 镜长、`fi` 全局帧号。需要随机纹理时用 `fi` 做种子，保证逐帧可复现、可多进程。
 - 每镜先画"能看"版本，用 `python -m film.render --preview <帧号>` 出单帧确认构图，再铺全片。
+- **运镜设计**：在 `film/camera.py` 的 `CAM` 里逐镜写 `_spec(...)`（见 references/craft.md 第二节的语汇表）。改完跑 `python -m film.camera`，全 OK 才渲染；起始 zoom 太低而带横移/旋转会越界，把 z0 提到 1.11+ 或缩小 cx/cy 位移。
 - 多进程渲染，帧与帧之间不得有共享可变状态；缓存用 functools.lru_cache 装饰纯函数。
 
 ## 4. 音频先行
 
 先出音频再渲画面，让画面时长服从配音节奏。
 
-1. **配音**：对每句文案调 text_to_audio_plus。定稿音色为"低沉磁性男声"；音色、语速这类主观选择用 interaction_ask 让用户拍板。系统 SAPI 合成被明确否决过（"太人机"），不要回退。
-2. **下载**：把每条音频存成 `build/vo_natural/vo_XX.wav`（44.1kHz 单声道 16bit）。模板 build/fetch_vo.py 演示了下载 + ffmpeg 转码 + 测有效语音时长，替换成新项目的 URL 即可。
-3. **对位混音**：改 `build/make_audio_v3.py` 的 FIT 表（每句：源文件、起点秒、时长上限），运行后输出：
-   - `build/mix_v3.wav` 总混音（渲染时喂给 `--wav`）；
-   - `build/v3_stem_music.wav / _sfx.wav / _vo.wav` 三条分轨。
-   - 过长句子补录"稍快版"而不是暴力变速；atempo 超 1.5 就重录。
-4. **配乐音效**：`build/make_audio.py` 用 numpy 合成 120BPM 电子管弦（drums/bass/arp/pad/strings）与雨、地铁、心跳等音效，按新主题改音色和动机。
+1. **配音**：`build/tts_edge.py`（edge-tts，`pip install edge-tts`）。单一固定音色 `zh-CN-YunjianNeural`，逐句给 `rate/pitch` 做情绪分层；LINES 表逐句填文案。输出 `build/vo_edge/vo_XX.wav`（44.1kHz 单声道 16bit）。只重录某句：删掉 `vo_XX.mp3/.wav` 后 `python build/tts_edge.py XX`。
+   - 不要回退到系统 SAPI（"太人机"）；也不要用 text_to_audio_plus 逐句生成整片旁白（音色漂移+语调平，同样被否决）。
+   - 音色、语速这类主观选择用 interaction_ask 让用户拍板。
+2. **对位混音**：`build/make_audio_v4.py` 的 `FIT` 表（编号、起点秒、时长上限）+ `BREATH_AT` 气声表；运行后输出：
+   - `build/mix_v4.wav` 总混音（渲染时喂给 `--wav`）；
+   - `build/v4_stem_music.wav / _sfx.wav / _vo.wav` 三条分轨。
+   - 逐句 `trim_edges → tighten_silence → (超时长才 atempo) → vo_fx`；脚本会打印每句 natural/atempo/final 时长，以及各句落点。句子过长优先改短文案再重生成，而不是暴力变速。
+   - 旁白可 L-cut 压镜尾/进下镜；改完 FIT 后看打印的落点是否两两不重叠。
+3. **配乐音效**：`build/make_audio.py` 用 numpy 合成 120BPM 电子管弦（drums/bass/arp/pad/strings）与雨、地铁、心跳等音效；`extra_sfx()` 另外叠加转场 whoosh、高空风噪、sub 冲击，按新主题改音色和动机。
 
 ## 5. 渲染
 
 ```powershell
-python -m film.render --out build/video.mp4 --wav build/mix_v3.wav
+python -m film.render --out build/video.mp4 --wav build/mix_v4.wav
 # 段渲染（帧号全局，end 不含）：只出 837–899 帧
 python -m film.render --out build/seg.mp4 --start 837 --end 900
 ```
 
-- 逐帧管线：场景函数 → 字幕 → 相机（亚像素极缓推近）→ 切镜闪白 → bloom → filmic 调色 → 镜头效果 → 全局淡入淡出。
-- 编码：libx264、crf 18、yuv420p、+faststart；有 wav 时 AAC 192k。
-- 全片约 7–8 分钟（多进程 Pool，workers = CPU 核数 − 2）。
+- 逐帧管线：场景函数 → finish（无 grain/vignette）→ 虚拟无人机相机（`camera.apply_cam`）→ 字幕（`draw_caption`，屏幕空间）→ 切镜闪白 + `_FLARE` → bloom → filmic 调色 → 镜头效果 → 全局淡入淡出。
+- 编码：libx264、crf 18、yuv420p、+faststart；有 wav 时 AAC 192k。输出文件在编码收尾前可能一直显示 0 字节，以进程结束和日志 `done` 为准。
+- 全片耗时随运镜模糊采样浮动（14 进程约 10–20 分钟）。
 
 ## 6. 质检与交付
 
+- **镜头校验**：`python -m film.camera` 28 镜全 OK。
 - **QC 抽帧**：`python scripts/qc_contact_sheet.py <mp4> <输出目录>`，28 个时间点拼 2 张大图，逐镜过目。
-- **稳定度**：`python scripts/stability_check.py <新版.mp4> --other <旧版.mp4>`，逐帧平均像素差应显著下降（实测整改镜 1.568→0.583）。
-- **音画同步**：重混后与画面配音段做相关性校验，目标 ≈1（定稿 0.999）。
+- **客观验收**：`python scripts/av_qc.py <mp4> <mix.wav> --stems build/v4_stem`：容器信息、内嵌音轨与 mix 波形相关性（目标 ≈1）、分轨 RMS、每句旁白起音 vs 字幕窗偏差（目标 <0.25s）、逐镜逐帧像素差曲线（应平滑钟形，`accent` 低）。**不要**把 v6 的稳定度数值与 v5 直接比小——有合法运镜，diff 会变高，判"顺不顺"看曲线是否平滑无尖刺。
 - **交付**：成片 mp4（RichMediaCard）+ 三条分轨 wav 与总混音（present_files）。分轨命名 `01_配音 / 02_配乐 / 03_音效 / 04_总混音`。
-- **返修定位**：让用户报镜号或时间点；单镜只重渲该段再 concat 替换（命令见 references/craft.md）。
+- **返修定位**：让用户报镜号或时间点；单镜只重渲该段再 concat 替换（命令见 references/craft.md）；只改某句配音则重生成该句 → 重混 → 整片重渲。
